@@ -23,6 +23,7 @@ from tts_workflow import (
 )
 from voices.adrian_de import PROMPT_TEXT as ADRIAN_DE_PROMPT
 from voices.adrian_es import PROMPT_TEXT as ADRIAN_ES_PROMPT
+from voices.azucena_ortega import PROMPT_TEXT as AZUCENA_ORTEGA_PROMPT
 from voices.benjamin import PROMPT_TEXT as BENJAMIN_PROMPT
 from voices.david import PROMPT_TEXT as DAVID_PROMPT
 from voices.jax import PROMPT_TEXT as JAX_PROMPT
@@ -43,6 +44,7 @@ VOICE_PRESETS = {
     "juan_sanchez_calm": {"wav": r"voices\es\juan_sanchez_calm.wav", "prompt": JUAN_SANCHEZ_CALM_PROMPT},
     "joaquin": {"wav": r"voices\es\joaquin.wav", "prompt": JOAQUIN_PROMPT},
     "adrian_es": {"wav": r"voices\es\adrian_es.wav", "prompt": ADRIAN_ES_PROMPT},
+    "azucena_ortega": {"wav": r"voices\es\azucena_ortega.wav", "prompt": AZUCENA_ORTEGA_PROMPT},
     "jax": {"wav": r"voices\en\jax.wav", "prompt": JAX_PROMPT},
     "jax_bold": {"wav": r"voices\en\jax_bold.wav", "prompt": JAX_BOLD_PROMPT},
     "leo_antonio": {"wav": r"voices\pt\leo_antonio.wav", "prompt": LEO_ANTONIO_PROMPT},
