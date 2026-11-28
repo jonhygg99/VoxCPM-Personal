@@ -391,7 +391,7 @@ def escribir_srt(cache, idioma, textos, targets, escenas, destino, max_chars=MAX
 
 
 def alinear(out, escenas_por_idioma, targets_por_idioma):
-    params = params_wav(escenas_por_idioma["es"][0])
+    params = params_wav(escenas_por_idioma[IDIOMAS[0]][0])
     for idioma in IDIOMAS:
         destino = out / ("%s.wav" % idioma)
         tmp = destino.with_suffix(".tmp.wav")
@@ -628,8 +628,9 @@ def verificar(out):
             % (TARGET_LUFS, niveles)
         )
 
-    total = frames["es"] / float(params_wav(out / "es.wav")[2])
-    print("PASS: %s = %d frames (%.3fs) cada uno." % ("/".join(IDIOMAS), frames["es"], total))
+    primero = IDIOMAS[0]
+    total = frames[primero] / float(params_wav(out / ("%s.wav" % primero))[2])
+    print("PASS: %s = %d frames (%.3fs) cada uno." % ("/".join(IDIOMAS), frames[primero], total))
     for idioma in IDIOMAS:
         srt = out / ("%s.srt" % idioma)
         cues = sum(1 for linea in srt.read_text(encoding="utf-8").splitlines() if linea.strip().isdigit())
@@ -707,11 +708,25 @@ def resolver(texto, base=None):
 
 
 def descubrir_casos(vault):
-    """Todos los casos con 2_guion.md bajo <vault>/02_produccion (sin _TEMPLATE)."""
+    """Carpetas de casos bajo <vault>/02_produccion (sin _TEMPLATE).
+
+    Un caso es cualquier carpeta con guion en un idioma habilitado: el base
+    2_guion.md (es) o 2_guion_<idioma>.md. Asi un proyecto solo-portugues
+    tambien ve sus casos solo-pt, que no tienen 2_guion.md.
+    """
     base = Path(vault) / "02_produccion"
     if not base.is_dir():
         return []
-    return [guion.parent for guion in sorted(base.glob("**/2_guion.md")) if guion.parent.name != "_TEMPLATE"]
+    patrones = {"2_guion.md"}
+    for idioma in idiomas_habilitados():
+        if idioma != "es":
+            patrones.add("2_guion_%s.md" % idioma)
+    casos = set()
+    for patron in sorted(patrones):
+        for guion in base.glob("**/%s" % patron):
+            if guion.parent.name != "_TEMPLATE":
+                casos.add(guion.parent)
+    return sorted(casos)
 
 
 SIN_VOZ = ("done", "done.md")
@@ -739,10 +754,15 @@ def marcar_done(caso):
 
 
 def casos_con_tres_guiones(vault=None):
-    """Devuelve (casos con es+en+pt, casos que solo tienen espanol o les falta una traduccion)."""
+    """Devuelve (casos listos, casos bloqueados).
+
+    Listo = tiene guion en cada idioma habilitado (voices.json); bloqueado =
+    le falta el guion de algun idioma habilitado.
+    """
+    requeridos = ["2_guion%s.md" % s for s in sufijos_habilitados()]
     listos, bloqueados = [], []
     for caso in descubrir_casos(vault or VAULT_ROOT):
-        if all((caso / ("2_guion%s.md" % sufijo)).is_file() for sufijo in ("", "_en", "_pt")):
+        if all((caso / nombre).is_file() for nombre in requeridos):
             listos.append(caso)
         else:
             bloqueados.append(caso)
@@ -750,8 +770,8 @@ def casos_con_tres_guiones(vault=None):
 
 
 def idiomas_del_caso(caso):
-    """Idiomas del caso: es/en/pt."""
-    return list(IDIOMAS_REQUERIDOS)
+    """Idiomas del caso: los habilitados en voices.json (default: es/en/pt)."""
+    return idiomas_habilitados()
 
 
 def _voz_de_entrada(entrada, idioma):
@@ -766,6 +786,33 @@ def _voz_de_entrada(entrada, idioma):
         if not any(clave in entrada for clave in IDIOMAS_ORDEN):
             return next(iter(entrada.values()), None)
     return None
+
+
+SUFIJOS_GUIION = {"es": "", "en": "_en", "pt": "_pt"}
+
+
+def idiomas_habilitados(cfg=None, overrides=None):
+    """Idiomas que el proyecto genera, en orden es/en/pt.
+
+    Salen de las claves de idioma del `default` de voices.json: un default
+    {"pt": ...} genera solo portugues. Sin claves de idioma (o sin archivo)
+    se generan los tres (comportamiento historico). Un --voz-* explicito
+    suma su idioma, porque la CLI gana sobre el archivo.
+    """
+    cfg = cfg if cfg is not None else VOCES_CFG
+    entrada = (cfg or {}).get("default")
+    declarados = [i for i in IDIOMAS_ORDEN if isinstance(entrada, dict) and entrada.get(i)]
+    base = list(declarados) if declarados else list(IDIOMAS_REQUERIDOS)
+    cli = overrides if overrides is not None else VOCES_CLI
+    for idioma, valor in (cli or {}).items():
+        if valor and idioma in IDIOMAS_ORDEN and idioma not in base:
+            base.append(idioma)
+    return [i for i in IDIOMAS_ORDEN if i in base]
+
+
+def sufijos_habilitados(cfg=None, overrides=None):
+    """Sufijos de 2_guion para los idiomas habilitados (es -> "")."""
+    return [SUFIJOS_GUIION[i] for i in idiomas_habilitados(cfg, overrides)]
 
 
 def cargar_voices_json(ruta):
@@ -908,8 +955,9 @@ def procesar_todos(args):
         print("No hay casos con 02_produccion/**/2_guion.md en %s." % VAULT_ROOT)
         return 0
 
-    print("Casos con es+en+pt: %d" % len(listos))
-    print("Casos sin las tres traducciones: %d" % len(bloqueados))
+    print("Idiomas habilitados: %s" % "+".join(idiomas_habilitados()))
+    print("Casos listos: %d" % len(listos))
+    print("Casos sin guion en cada idioma habilitado: %d" % len(bloqueados))
     print("Casos done: %d (done.md o Status: Published en 5_publicacion.md)" % len(sin_voz))
     for caso in bloqueados:
         print("  BLOQUEADO: %s" % caso)
@@ -983,10 +1031,10 @@ def procesar_todos(args):
     print("Procesados: %d" % procesados)
     print("Omitidos:   %d" % omitidos)
     print("Fallidos:   %d" % fallidos)
-    print("Bloqueados: %d (faltan 2_guion_en.md y/o 2_guion_pt.md)" % len(bloqueados))
+    print("Bloqueados: %d (falta guion en un idioma habilitado)" % len(bloqueados))
     print("Done:       %d (done.md o Status: Published en 5_publicacion.md)" % len(sin_voz))
     if bloqueados:
-        print("Para que el lote haga todas las voces, agrega las traducciones a:")
+        print("Para que el lote haga todas las voces, agrega los guiones que faltan a:")
         for caso in bloqueados:
             print("  - %s" % caso)
     return 1 if fallidos else 0
@@ -995,7 +1043,7 @@ def procesar_todos(args):
 def main():
     global IDIOMAS, VAULT_ROOT, RUTAS_JSON, VOICES_JSON, VOCES_CFG, VOCES_CLI
     ap = argparse.ArgumentParser(
-        description="Genera es/en/pt con VoxCPM y alinea las versiones por escenas."
+        description="Genera los idiomas habilitados en voices.json con VoxCPM y alinea las versiones por escenas."
     )
     ap.add_argument("--vault", default=None, help="raiz del vault/proyecto (default: cwd)")
     ap.add_argument(
@@ -1052,7 +1100,7 @@ def main():
             "en": resolver(args.en) if args.en else caso / "2_guion_en.md",
             "pt": resolver(args.pt) if args.pt else caso / "2_guion_pt.md",
         }
-        IDIOMAS = [i for i in ("es", "en", "pt") if i in fuentes]
+        IDIOMAS = [i for i in idiomas_del_caso(resolver(args.caso)) if i in fuentes]
         out = resolver(args.out) if args.out else carpeta_salida(VAULT_ROOT / args.out_dir, caso)
         cache = resolver(args.cache) if args.cache else out / "voz"
     else:
@@ -1088,7 +1136,7 @@ def main():
             "Cada parrafo es una escena: iguala el numero de parrafos de los guiones."
             % detalle
         )
-    if conteos["es"] == 0:
+    if conteos[IDIOMAS[0]] == 0:
         raise SystemExit("voz_3idiomas: los guiones no tienen texto narrable.")
 
     voxcpm_dir = resolver_voxcpm()

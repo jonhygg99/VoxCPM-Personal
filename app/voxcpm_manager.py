@@ -354,7 +354,7 @@ def pendientes_3lang(p):
     for caso in casos_3lang(p):
         if v3.caso_omitido(caso):
             continue
-        sufijos = ("", "_en", "_pt")
+        sufijos = v3.sufijos_habilitados()
         if not all((caso / f"2_guion{s}.md").is_file() for s in sufijos):
             continue
         idiomas = v3.idiomas_del_caso(caso)
