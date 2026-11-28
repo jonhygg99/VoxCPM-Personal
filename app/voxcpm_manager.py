@@ -593,6 +593,9 @@ def ejecutar(p, accion, cmd, cwd=None):
     log_path = LOGS / f"{time.strftime('%Y%m%d-%H%M%S')}-{p.alias}-{accion}.log"
     entorno = os.environ.copy()
     entorno["PYTHONIOENCODING"] = "utf-8"
+    # stdout es un pipe: sin esto Python bloquea la salida del hijo y la consola
+    # y el log se quedan vacios hasta que el proceso termina.
+    entorno["PYTHONUNBUFFERED"] = "1"
     print(f"\n$ {' '.join(str(c) for c in cmd)}")
     print(f"  log: {log_path}\n")
     codigo = 1
