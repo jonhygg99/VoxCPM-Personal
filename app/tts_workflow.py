@@ -411,6 +411,7 @@ def generate_validated_block(
     max_retries=0,
     log=print,
     prefetch=None,
+    expected_lang=None,
 ):
     """Genera el audio de un bloque, reutilizando `block_path` si ya existe.
 
@@ -420,7 +421,8 @@ def generate_validated_block(
     forma sincrona.
 
     Si `qa` se provee (cualquier objeto con `.validate(text, wav_path,
-    duration) -> resultado con .ok y .reasons`), valida cada intento antes de
+    duration, expected_lang=None) -> resultado con .ok y .reasons`), valida
+    cada intento antes de
     aceptarlo y tambien el wav ya guardado cuando el bloque es del cache. En caso de fallo reintenta hasta `max_retries` veces mas,
     variando la seed via `build_payload(text, seed=...)`. Si sigue fallando,
     el bloque se pone en cuarentena (ver `BlockResult.status`).
@@ -441,7 +443,7 @@ def generate_validated_block(
         # si el bloque no pasa, se aparta y se regenera como cualquier otro.
         qa_result = read_qa_json(block_path, text)
         if qa_result is None:
-            qa_result = qa.validate(text, block_path, info.duration)
+            qa_result = qa.validate(text, block_path, info.duration, expected_lang=expected_lang)
             if qa_result.ok:
                 write_qa_json(block_path, text, qa_result, "reused")
         if qa_result.ok:
@@ -472,7 +474,7 @@ def generate_validated_block(
             info = get_audio_info(tmp_path)
 
             if qa is not None:
-                qa_result = qa.validate(text, tmp_path, info.duration)
+                qa_result = qa.validate(text, tmp_path, info.duration, expected_lang=expected_lang)
                 if not qa_result.ok:
                     log(f"    QA fallo (intento {attempts}/{max_retries + 1}): {'; '.join(qa_result.reasons)}")
                     if attempts <= max_retries:

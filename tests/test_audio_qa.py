@@ -1,4 +1,12 @@
-from audio_qa import QAThresholds, duration_check, evaluate, normalize_text, span_similarities, text_similarity
+from audio_qa import (
+    QAThresholds,
+    duration_check,
+    evaluate,
+    expected_lang_for_wav,
+    normalize_text,
+    span_similarities,
+    text_similarity,
+)
 
 
 def test_normalize_text_strips_accents_punctuation_and_case():
@@ -165,3 +173,30 @@ def test_evaluate_acepta_el_audio_bueno_con_palabras_comidas():
     result = evaluate(_TEXTO_DON_S3, len(_TEXTO_DON_S3) / 15.0, _ASR_BUENO, "es", 0.95)
     assert result.ok is True
     assert result.reasons == ()
+
+
+def test_expected_lang_for_wav_sale_de_la_carpeta_de_la_voz():
+    # Los presets viven en voices/<idioma>/<voz>.wav.
+    assert expected_lang_for_wav(r"voices\es\david.wav") == "es"
+    assert expected_lang_for_wav("voices/en/jax_bold.wav") == "en"
+    assert expected_lang_for_wav(r"voices\pt\leo_antonio.wav") == "pt"
+
+
+def test_expected_lang_for_wav_sin_idioma_devuelve_espanol():
+    # Ruta sin carpeta de idioma: comportamiento historico.
+    assert expected_lang_for_wav(r"voices\david.wav") == "es"
+    assert expected_lang_for_wav("") == "es"
+    assert expected_lang_for_wav(None) == "es"
+
+
+def test_evaluate_con_expected_lang_en_acepta_audio_ingles():
+    # El caso de Tragico: audio ingles no debe fallar por "hablar ingles".
+    result = evaluate(
+        "On July 27 Clara entered the house",
+        3.0,
+        "on july 27 clara entered the house",
+        "en",
+        1.0,
+        thresholds=QAThresholds(expected_lang="en"),
+    )
+    assert result.ok is True

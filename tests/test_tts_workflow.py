@@ -126,8 +126,8 @@ class _StubQA:
         self.outcomes = list(outcomes)
         self.calls = []
 
-    def validate(self, text, wav_path, duration):
-        self.calls.append((text, wav_path, duration))
+    def validate(self, text, wav_path, duration, expected_lang=None):
+        self.calls.append((text, wav_path, duration, expected_lang))
         return self.outcomes.pop(0)
 
 
@@ -330,6 +330,21 @@ def test_generation_pipeline_delivers_blocks_in_order(tmp_path):
 
     assert len(wav1) > 0 and len(wav2) > 0
     assert order == ["bloque uno", "bloque dos"]  # generacion en orden
+
+
+def test_generate_validated_block_reenvia_expected_lang_al_qa(tmp_path):
+    """El idioma de la voz llega al QA en cada intento (no solo en el default)."""
+    block_path = str(tmp_path / "bloque_001.wav")
+    qa = _StubQA([QAResult(ok=True, reasons=(), transcript="hello")])
+
+    def generate_fn(payload):
+        return _wav_bytes(duration_s=0.3), {}
+
+    result = generate_validated_block("hello", block_path, _build_payload, generate_fn, qa=qa,
+                                      expected_lang="en")
+
+    assert result.status == "generated"
+    assert qa.calls and all(call[3] == "en" for call in qa.calls)
 
 
 def test_generate_validated_block_propagates_generate_fn_errors_without_retry(tmp_path):

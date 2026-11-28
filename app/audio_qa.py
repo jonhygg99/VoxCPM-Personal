@@ -21,7 +21,7 @@ stable-ts en `voxcpm.timestamps.stable_ts`.
 import difflib
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,19 @@ class QAThresholds:
     max_duration_ratio: float = 1.8
     min_duration_ratio: float = 0.5
     chars_per_second: float = 15.0
+
+
+def expected_lang_for_wav(reference_wav, default="es"):
+    """Idioma esperado del QA segun la voz: la carpeta del wav (es/en/pt).
+
+    Los presets viven en voices/<idioma>/<voz>.wav; si la ruta no dice el
+    idioma, se usa el default (comportamiento historico: espanol).
+    """
+    partes = str(reference_wav or "").replace("\\", "/").split("/")
+    for parte in reversed(partes[:-1]):
+        if parte in ("es", "en", "pt"):
+            return parte
+    return default
 
 
 @dataclass(frozen=True)
@@ -176,6 +189,13 @@ class AudioQA:
         text = " ".join(segment.text.strip() for segment in segments).strip()
         return text, info.language, float(info.language_probability)
 
-    def validate(self, text, wav_path, duration):
+    def validate(self, text, wav_path, duration, expected_lang=None):
+        """Valida un bloque; `expected_lang` sobrescribe el idioma esperado
+        solo para esta llamada (el QA se comparte entre voces/idiomas)."""
         transcript, language, language_prob = self.transcribe(wav_path)
-        return evaluate(text, duration, transcript, language, language_prob, self.thresholds)
+        thresholds = (
+            replace(self.thresholds, expected_lang=expected_lang)
+            if expected_lang
+            else self.thresholds
+        )
+        return evaluate(text, duration, transcript, language, language_prob, thresholds)

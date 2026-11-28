@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import soundfile as sf
 
 import perfil_maquina
-from audio_qa import AudioQA, QAThresholds
+from audio_qa import AudioQA, QAThresholds, expected_lang_for_wav
 from tts_workflow import (
     GenerationPipeline,
     build_srt_entries,
@@ -154,9 +154,13 @@ def run(
         print(f"\nERROR: {e}")
         raise SystemExit(1) from e
 
+    # El QA espera el idioma de la voz (la carpeta de voices/<idioma>/...);
+    # sin esto, una voz inglesa se rechaza por "hablar ingles".
+    qa_lang = expected_lang_for_wav(reference_wav)
     if validate_audio and qa is None:
         print(f"Cargando modelo QA ({QA_MODEL} en {QA_DEVICE})...")
-        qa = AudioQA(model_name=QA_MODEL, device=QA_DEVICE, thresholds=QAThresholds())
+        qa = AudioQA(model_name=QA_MODEL, device=QA_DEVICE,
+                     thresholds=QAThresholds(expected_lang=qa_lang))
     elif not validate_audio:
         qa = None
 
@@ -203,7 +207,8 @@ def run(
 
             if os.path.exists(block_path):
                 result = generate_validated_block(block, block_path, build_payload, generate_fn,
-                                                  qa=qa, max_retries=max_retries)
+                                                  qa=qa, max_retries=max_retries,
+                                                  expected_lang=qa_lang)
                 sample_rate = sample_rate or result.sample_rate
                 fragments.append(result.wav)
                 srt_entries.append((block, result.duration))
@@ -223,6 +228,7 @@ def run(
                     qa=qa,
                     max_retries=max_retries,
                     prefetch=(pipeline.prefetch_callable((short_idx, block_idx)) if pipeline is not None else None),
+                    expected_lang=qa_lang,
                 )
             except Exception as e:
                 print(f"    ERROR: {e}")
