@@ -25,6 +25,7 @@ from voices.adrian_de import PROMPT_TEXT as ADRIAN_DE_PROMPT
 from voices.adrian_es import PROMPT_TEXT as ADRIAN_ES_PROMPT
 from voices.azucena_ortega import PROMPT_TEXT as AZUCENA_ORTEGA_PROMPT
 from voices.benjamin import PROMPT_TEXT as BENJAMIN_PROMPT
+from voices.chris import PROMPT_TEXT as CHRIS_PROMPT
 from voices.david import PROMPT_TEXT as DAVID_PROMPT
 from voices.jax import PROMPT_TEXT as JAX_PROMPT
 from voices.jax_bold import PROMPT_TEXT as JAX_BOLD_PROMPT
@@ -47,6 +48,7 @@ VOICE_PRESETS = {
     "azucena_ortega": {"wav": r"voices\es\azucena_ortega.wav", "prompt": AZUCENA_ORTEGA_PROMPT},
     "jax": {"wav": r"voices\en\jax.wav", "prompt": JAX_PROMPT},
     "jax_bold": {"wav": r"voices\en\jax_bold.wav", "prompt": JAX_BOLD_PROMPT},
+    "chris": {"wav": r"voices\en\chris.wav", "prompt": CHRIS_PROMPT},
     "leo_antonio": {"wav": r"voices\pt\leo_antonio.wav", "prompt": LEO_ANTONIO_PROMPT},
     "leo_antonio_g2": {"wav": r"voices\pt\leo_antonio_g2.wav", "prompt": LEO_ANTONIO_G2_PROMPT},
     "leo_antonio_g2_calma": {"wav": r"voices\pt\leo_antonio_g2_calma.wav", "prompt": LEO_ANTONIO_G2_CALMA_PROMPT},
