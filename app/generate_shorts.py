@@ -32,6 +32,7 @@ from voices.jax_bold import PROMPT_TEXT as JAX_BOLD_PROMPT
 from voices.joaquin import PROMPT_TEXT as JOAQUIN_PROMPT
 from voices.juan_sanchez import PROMPT_TEXT as JUAN_SANCHEZ_PROMPT
 from voices.juan_sanchez_calm import PROMPT_TEXT as JUAN_SANCHEZ_CALM_PROMPT
+from voices.rowsper_channel import PROMPT_TEXT as ROWSPER_CHANNEL_PROMPT
 from voices.leo_antonio import PROMPT_TEXT as LEO_ANTONIO_PROMPT
 from voices.leo_antonio_g2 import PROMPT_TEXT as LEO_ANTONIO_G2_PROMPT
 from voices.leo_antonio_g2_calma import PROMPT_TEXT as LEO_ANTONIO_G2_CALMA_PROMPT
@@ -49,6 +50,7 @@ VOICE_PRESETS = {
     "jax": {"wav": r"voices\en\jax.wav", "prompt": JAX_PROMPT},
     "jax_bold": {"wav": r"voices\en\jax_bold.wav", "prompt": JAX_BOLD_PROMPT},
     "chris": {"wav": r"voices\en\chris.wav", "prompt": CHRIS_PROMPT},
+    "rowsper_channel": {"wav": r"voices\en\rowsper_channel.wav", "prompt": ROWSPER_CHANNEL_PROMPT},
     "leo_antonio": {"wav": r"voices\pt\leo_antonio.wav", "prompt": LEO_ANTONIO_PROMPT},
     "leo_antonio_g2": {"wav": r"voices\pt\leo_antonio_g2.wav", "prompt": LEO_ANTONIO_G2_PROMPT},
     "leo_antonio_g2_calma": {"wav": r"voices\pt\leo_antonio_g2_calma.wav", "prompt": LEO_ANTONIO_G2_CALMA_PROMPT},
