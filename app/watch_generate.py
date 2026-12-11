@@ -207,25 +207,55 @@ def _load_voices_json(path):
         return {}
 
 
-def _voice_from_entry(entry):
+def _voice_from_entry(entry, idioma=None):
     if isinstance(entry, str):
         return entry
     if isinstance(entry, dict):
+        if idioma and entry.get(idioma):
+            return entry[idioma]
         return entry.get("es") or next(iter(entry.values()), None)
     return None
 
 
-def _voice_for_file(txt_path, default_voice, voices_cfg):
-    """Voz por canal: prefijo del .txt ('lc-...', 'vb-...', 'cine ...') o default."""
+def _voice_in_idioma(voices_cfg, idioma):
+    """Primera voz declarada para `idioma` en todo el voices.json (default, luego canales)."""
+    if not idioma:
+        return None
+    entradas = [(voices_cfg or {}).get("default")] + list(((voices_cfg or {}).get("canales") or {}).values())
+    for entrada in entradas:
+        if isinstance(entrada, dict) and entrada.get(idioma):
+            return entrada[idioma]
+        if isinstance(entrada, str) and idioma == "es":
+            return entrada
+    return None
+
+
+def _voice_for_file(txt_path, default_voice, voices_cfg, idioma=None):
+    """Voz por canal: prefijo del .txt ('lc-...', 'vb-...', 'cine ...') o default.
+
+    Con `idioma` (de --idioma): manda la voz de ese idioma del canal; si el
+    canal es de UN solo idioma, manda el canal (tragico-aleman no pasa a
+    español). Sin canal (o canal multi-idioma sin el idioma pedido) se usa
+    la voz de ese idioma declarada en el proyecto (p.ej. tragico-mexico),
+    nunca una voz de otro idioma para un texto que el usuario pidió en otro.
+    """
     stem = os.path.splitext(os.path.basename(txt_path))[0].lower()
     canales = (voices_cfg or {}).get("canales") or {}
     for clave, entrada in canales.items():
         clave = str(clave).lower()
         if stem == clave or stem.startswith(clave + "-") or stem.startswith(clave + "_") or stem.startswith(clave + " "):
-            voz = _voice_from_entry(entrada)
+            if isinstance(entrada, dict) and idioma and not entrada.get(idioma) and len(entrada) > 1:
+                voz = _voice_in_idioma(voices_cfg, idioma)
+                if voz:
+                    return voz
+            voz = _voice_from_entry(entrada, idioma)
             if voz:
                 return voz
-    return _voice_from_entry((voices_cfg or {}).get("default")) or default_voice
+    if idioma:
+        voz = _voice_in_idioma(voices_cfg, idioma)
+        if voz:
+            return voz
+    return _voice_from_entry((voices_cfg or {}).get("default"), idioma) or default_voice
 
 
 def _resolve_voice(voice):
@@ -242,7 +272,7 @@ def _resolve_voice(voice):
 
 
 def process_file(
-    txt_path, watch_dir, server_url, qa=None, validate_audio=True, voice=DEFAULT_VOICE, voices_cfg=None
+    txt_path, watch_dir, server_url, qa=None, validate_audio=True, voice=DEFAULT_VOICE, voices_cfg=None, idioma=None
 ):
     plan = plan_outputs(txt_path, watch_dir)
 
@@ -262,7 +292,7 @@ def process_file(
         return
 
     if voices_cfg:
-        voice = _voice_for_file(txt_path, voice, voices_cfg)
+        voice = _voice_for_file(txt_path, voice, voices_cfg, idioma)
     reference_wav, prompt_text = _resolve_voice(voice)
     print(f"\n=== Procesando '{txt_path}' ({plan.kind}, voz={voice}) ===")
     if plan.kind == "script":
@@ -291,7 +321,7 @@ def process_file(
         )
 
 
-def scan_once(watch_dir, server_url, qa=None, validate_audio=True, voice=DEFAULT_VOICE, voices_cfg=None):
+def scan_once(watch_dir, server_url, qa=None, validate_audio=True, voice=DEFAULT_VOICE, voices_cfg=None, idioma=None):
     pattern = os.path.join(watch_dir, "*.txt")
     for txt_path in sorted(glob.glob(pattern)):
         if omitido(txt_path):
@@ -305,6 +335,7 @@ def scan_once(watch_dir, server_url, qa=None, validate_audio=True, voice=DEFAULT
                 validate_audio=validate_audio,
                 voice=voice,
                 voices_cfg=voices_cfg,
+                idioma=idioma,
             )
         except Exception as exc:
             print(f"ERROR procesando '{txt_path}': {exc}")
@@ -347,6 +378,12 @@ def main():
         default=None,
         help="voices.json con voz por canal (prefijo del .txt); gana sobre --voice.",
     )
+    parser.add_argument(
+        "--idioma",
+        choices=("es", "en", "pt", "de"),
+        default=None,
+        help="Idioma preferido dentro del voices.json (es/en/pt/de); si el canal no lo declara, manda el canal.",
+    )
     args = parser.parse_args()
     voices_cfg = _load_voices_json(args.voices_json)
 
@@ -359,6 +396,8 @@ def main():
         )
 
     fuente_voces = f"voices.json: {args.voices_json}" if voices_cfg else f"voz fija: {args.voice}"
+    if args.idioma:
+        fuente_voces += f" (idioma preferido: {args.idioma})"
     print(
         f"Vigilando '{args.watch_dir}' cada {args.interval:.0f}s "
         f"(servidor: {args.server_url}, {fuente_voces})"
@@ -393,7 +432,7 @@ def main():
             if plan.done_marker and os.path.isfile(plan.done_marker):
                 os.remove(plan.done_marker)
         process_file(txt_path, args.watch_dir, args.server_url, qa=qa,
-                     validate_audio=validate_audio, voice=args.voice, voices_cfg=voices_cfg)
+                     validate_audio=validate_audio, voice=args.voice, voices_cfg=voices_cfg, idioma=args.idioma)
         return
 
     while True:
@@ -409,6 +448,7 @@ def main():
                 validate_audio=validate_audio,
                 voice=args.voice,
                 voices_cfg=voices_cfg,
+                idioma=args.idioma,
             )
 
         if args.once:

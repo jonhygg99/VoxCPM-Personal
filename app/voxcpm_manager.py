@@ -15,6 +15,7 @@ Uso:
   voxcpm.bat --vault "D:/.../vault"   proyecto ad-hoc (sin registro)
   voxcpm.bat listas                   abre ese proyecto
   voxcpm.bat listas --modo watch      fuerza el modo
+  voxcpm.bat tragico --idioma es      idioma preferido del proyecto (watch: es/en/pt/de)
   voxcpm.bat --auto                   corre pendientes de todos, en orden
   voxcpm.bat --doctor                 valida rutas, voces, venv y servidor
   voxcpm.bat --escanear               agrega vaults nuevos al registro
@@ -66,7 +67,7 @@ PT_SCRIPT = SCRIPTS / "generar_voz_pt.py"
 EMPALME_SCRIPT = SCRIPTS / "empalmar_cta.py"
 
 SIN_SERVIDOR = False
-IDIOMAS_ORDEN = ("es", "en", "pt")
+IDIOMAS_ORDEN = ("es", "en", "pt", "de")
 
 
 # ─── Utilidades ──────────────────────────────────────────────────────────────
@@ -121,6 +122,7 @@ class Proyecto:
     out_dir: str = "Generate"
     guiones_glob: str = "02_produccion/**/2_guion.md"
     voces_path: Path | None = None
+    idioma: str | None = None  # idioma preferido de ESTE proyecto (proyectos.json -> idioma); None = el del canal
     args: list[str] = field(default_factory=list)
 
     @property
@@ -133,6 +135,7 @@ class Proyecto:
 
 
 def cargar_registro(crear=False):
+    _HAY_3LANG_CACHE.clear()  # el barrido de modo se rehace tras recargar el registro ([r])
     if not REGISTRY.is_file():
         if crear and EJEMPLO.is_file():
             REGISTRY.parent.mkdir(parents=True, exist_ok=True)
@@ -160,6 +163,7 @@ def cargar_registro(crear=False):
             out_dir=str(raw.get("out_dir") or raw.get("generate") or "Generate"),
             guiones_glob=str(raw.get("guiones_glob") or "02_produccion/**/2_guion.md"),
             voces_path=Path(raw["voces"]).expanduser() if raw.get("voces") else None,
+            idioma=(str(raw["idioma"]).lower() if str(raw.get("idioma") or "").lower() in IDIOMAS_ORDEN else None),
             args=[str(a) for a in (raw.get("args") or [])],
         )
     return datos, proyectos
@@ -190,6 +194,7 @@ def buscar_proyecto(proyectos, texto):
 
 
 _VOCES_CACHE = {}
+_HAY_3LANG_CACHE = {}
 
 
 def config_voces(p):
@@ -227,7 +232,7 @@ def idiomas_proyecto(p):
             for idioma in IDIOMAS_ORDEN:
                 if valor.get(idioma) and idioma not in idiomas:
                     idiomas.append(idioma)
-    return idiomas or ["es"]
+    return [i for i in IDIOMAS_ORDEN if i in idiomas] or ["es"]
 
 
 def voz_default(p):
@@ -315,29 +320,54 @@ def cargar_voces_en_motor(p):
 
 
 def _hay_casos_3lang(p):
-    """True si al menos un caso tiene las tres traducciones (es+en+pt)."""
+    """True si al menos un caso tiene las tres traducciones (es+en+pt).
+
+    Barrido podado con os.scandir (no os.walk): los casos viven a <=4 niveles
+    bajo 02_produccion y por debajo solo hay assets de cada caso; bajar mas
+    costaba ~30s en frio enumerando miles de ficheros por proyecto `auto`.
+    El resultado se cachea por sesion (se limpia al recargar el registro).
+    """
     base = p.vault / "02_produccion"
-    if not base.is_dir():
-        return False
-    # os.walk y no pathlib.glob: glob aborta si un subdirectorio desaparece a
-    # mitad del barrido (carpetas sincronizadas por Syncthing en Salvaje Oeste).
-    for raiz, _dirs, ficheros in os.walk(base, onerror=lambda _e: None):
-        if "2_guion.md" not in ficheros:
-            continue
-        caso = Path(raiz)
-        if caso.name == "_TEMPLATE":
-            continue
-        if (caso / "2_guion_en.md").is_file() and (caso / "2_guion_pt.md").is_file():
-            return True
-    return False
+    clave = str(base)
+    if clave in _HAY_3LANG_CACHE:
+        return _HAY_3LANG_CACHE[clave]
+    resultado = False
+    if base.is_dir():
+        pila = [(str(base), 0)]
+        while pila and not resultado:
+            ruta, profundidad = pila.pop()
+            try:
+                entradas = list(os.scandir(ruta))
+            except OSError:
+                continue
+            nombres = {e.name for e in entradas}
+            if (
+                profundidad > 0
+                and os.path.basename(ruta) != "_TEMPLATE"
+                and {"2_guion.md", "2_guion_en.md", "2_guion_pt.md"} <= nombres
+            ):
+                resultado = True
+                break
+            if profundidad >= 4:
+                continue
+            for entrada in entradas:
+                try:
+                    if entrada.is_dir(follow_symlinks=False) and not entrada.name.startswith("."):
+                        pila.append((entrada.path, profundidad + 1))
+                except OSError:
+                    continue
+    _HAY_3LANG_CACHE[clave] = resultado
+    return resultado
 
 
 def detectar_modo(p):
     if p.modo in ("3lang", "watch", "servidor"):
         return p.modo
-    if _hay_casos_3lang(p):
+    # "de" solo vive en canales watch (p.ej. tragico-aleman): no convierte a 3lang.
+    # Chequeo barato primero: si voices.json ya declara varios idiomas, no hay que barrer el vault.
+    if len([i for i in idiomas_proyecto(p) if i != "de"]) > 1:
         return "3lang"
-    if len(idiomas_proyecto(p)) > 1:
+    if _hay_casos_3lang(p):
         return "3lang"
     return "watch"
 
@@ -488,7 +518,7 @@ def resumen_faltantes(p, casos):
             cuenta[item] = cuenta.get(item, 0) + 1
     if not cuenta:
         return ""
-    orden = [i for i in ("es", "en", "pt", "volumen") if i in cuenta]
+    orden = [i for i in ("es", "en", "pt", "de", "volumen") if i in cuenta]
     orden += [i for i in cuenta if i not in orden]
     return "falta: " + ", ".join(f"{i}x{cuenta[i]}" if cuenta[i] > 1 else i for i in orden)
 
@@ -675,7 +705,7 @@ def empalmar_interactivo(p):
     print(f"Empalme terminado (exit {codigo}).")
 
 
-def cmd_watch(p, extra):
+def cmd_watch(p, extra, idioma=None):
     cmd = [
         python_exe(),
         str(ROOT / "app" / "watch_generate.py"),
@@ -686,7 +716,31 @@ def cmd_watch(p, extra):
     ]
     if p.voices_json.is_file():
         cmd += ["--voices-json", str(p.voices_json)]
+    idioma = idioma or p.idioma
+    if idioma:
+        cmd += ["--idioma", idioma]
     return cmd + list(p.args) + list(extra)
+
+
+def elegir_idioma(p, actual=None):
+    """Opcion [i] del menu watch: idioma preferido para esta corrida (no persiste)."""
+    opciones = idiomas_proyecto(p)
+    print(f"\nIdioma para {p.nombre} (voces: {resumen_voces(p)})")
+    for i, idioma in enumerate(opciones, 1):
+        marca = " (elegido)" if idioma == actual else ""
+        print(f"  [{i}] {idioma}{marca}")
+    print("  [n] Sin preferencia: manda el idioma del canal")
+    sel = preguntar("\nNumero o codigo es/en/pt/de (Enter = cancelar): ").lower()
+    if not sel:
+        return actual
+    if sel == "n":
+        return None
+    if sel in opciones:
+        return sel
+    if sel.isdigit() and 1 <= int(sel) <= len(opciones):
+        return opciones[int(sel) - 1]
+    print("Idioma invalido.")
+    return actual
 
 
 # ─── Seleccion de casos / txt ────────────────────────────────────────────────
@@ -782,11 +836,12 @@ def tras_accion(p, proyectos):
 
 def menu_proyecto(p, proyectos):
     modo = detectar_modo(p)
+    idioma_elegido = p.idioma
     while True:
         print("\n" + "=" * ANCHO_MENU)
         print(f"  {colorido(p.nombre, NEGRITA + color_proyecto(p))}  [{modo}]")
         print(f"  vault: {p.vault}")
-        print(f"  voces: {resumen_voces(p)}")
+        print(f"  voces: {resumen_voces(p)}" + (f"  idioma: {idioma_elegido}" if idioma_elegido else ""))
         lista, error = pendientes_y_error(p, modo)
         pend = error or len(lista)
         print(f"  pendientes: {colorido(str(pend), ROJO if isinstance(pend, int) and pend else '')}")
@@ -811,6 +866,7 @@ def menu_proyecto(p, proyectos):
             print("  [1] Vigilar carpeta (watch)")
             print("  [2] Procesar pendientes una vez")
             print("  [3] Procesar un .txt concreto")
+            print(f"  [i] Elegir idioma ({idioma_elegido or 'el del canal'})")
         print("  [v] Ver voces por canal")
         print("  [s] Arrancar / comprobar servidor")
         print("  [r] Recargar pendientes")
@@ -885,6 +941,9 @@ def menu_proyecto(p, proyectos):
             continue
 
         # watch
+        if sel == "i":
+            idioma_elegido = elegir_idioma(p, idioma_elegido)
+            continue
         if sel == "1":
             if puerto_abierto(WATCH_LOCK_PORT):
                 print(
@@ -893,7 +952,7 @@ def menu_proyecto(p, proyectos):
                 )
                 continue
             if arrancar_servidor():
-                codigo = ejecutar(p, "watch", cmd_watch(p, []))
+                codigo = ejecutar(p, "watch", cmd_watch(p, [], idioma_elegido))
                 if codigo not in (0, 130):
                     print(f"watch_generate termino con codigo {codigo}.")
                 destino = tras_accion(p, proyectos)
@@ -901,14 +960,14 @@ def menu_proyecto(p, proyectos):
                     return destino
         elif sel == "2":
             if arrancar_servidor():
-                ejecutar(p, "watch-once", cmd_watch(p, ["--once"]))
+                ejecutar(p, "watch-once", cmd_watch(p, ["--once"], idioma_elegido))
                 destino = tras_accion(p, proyectos)
                 if destino:
                     return destino
         elif sel == "3":
             txt = elegir_txt(p)
             if txt and arrancar_servidor():
-                ejecutar(p, f"txt-{txt.stem}", cmd_watch(p, ["--txt", str(txt)]))
+                ejecutar(p, f"txt-{txt.stem}", cmd_watch(p, ["--txt", str(txt)], idioma_elegido))
                 destino = tras_accion(p, proyectos)
                 if destino:
                     return destino
@@ -1183,6 +1242,9 @@ def main():
     parser.add_argument("proyecto", nargs="?", help="alias del proyecto (si falta, menu)")
     parser.add_argument("--vault", default=None, help="ruta del vault para un proyecto ad-hoc")
     parser.add_argument("--modo", choices=["auto", "3lang", "watch"], default=None)
+    parser.add_argument("--idioma", choices=["es", "en", "pt", "de"], default=None,
+                        help="idioma preferido de este proyecto en esta corrida (watch); "
+                             "un canal de un solo idioma manda sobre esta opcion")
     parser.add_argument("--auto", action="store_true", help="corre los pendientes de todos los proyectos")
     parser.add_argument("--doctor", action="store_true", help="valida rutas, voces, venv y servidor")
     parser.add_argument("--escanear", action="store_true", help="agrega vaults nuevos al registro")
@@ -1213,6 +1275,8 @@ def main():
             raise SystemExit("--accion necesita un proyecto conocido o --vault.")
         if args.modo:
             p.modo = args.modo
+        if args.idioma:
+            p.idioma = args.idioma
         if extra:
             p.args = list(p.args) + list(extra)
         raise SystemExit(correr_accion(p, args.accion, []))
@@ -1246,6 +1310,8 @@ def main():
             p = Proyecto(alias=alias, nombre=vault.name, vault=vault)
         if args.modo:
             p.modo = args.modo
+        if args.idioma:
+            p.idioma = args.idioma
         if extra:
             p.args = list(p.args) + list(extra)
         destino = menu_proyecto(p, proyectos)
@@ -1260,6 +1326,8 @@ def main():
             raise SystemExit(f"No existe el proyecto '{args.proyecto}'. Alias: {', '.join(sorted(proyectos))}")
         if args.modo:
             p.modo = args.modo
+        if args.idioma:
+            p.idioma = args.idioma
         if extra:
             p.args = list(p.args) + list(extra)
         destino = menu_proyecto(p, proyectos)

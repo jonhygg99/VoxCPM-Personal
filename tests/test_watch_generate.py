@@ -371,6 +371,114 @@ def test_manager_resumen_voces_incluye_idioma_solo_de_canal(tmp_path):
     assert voxcpm_manager.resumen_voces(proyecto) == "es=juan_sanchez en=jax pt=leo_antonio"
 
 
+def _cfg_tragico():
+    return {
+        "default": {"en": "rowsper_channel"},
+        "canales": {
+            "tragico-clasico": {"en": "rowsper_channel"},
+            "tragico-mexico": {"es": "david"},
+            "tragico-aleman": {"de": "konrad_klar"},
+        },
+    }
+
+
+def test_watch_voz_por_canal_e_idioma():
+    cfg = _cfg_tragico()
+    assert watch_generate._voice_for_file("tragico-mexico-caso.txt", "david", cfg) == "david"
+    assert watch_generate._voice_for_file("tragico-aleman-caso.txt", "david", cfg) == "konrad_klar"
+    assert watch_generate._voice_for_file("tragico-aleman-caso.txt", "david", cfg, "de") == "konrad_klar"
+    # El canal manda: pedir "es" en tragico-aleman no lo cambia a español.
+    assert watch_generate._voice_for_file("tragico-aleman-caso.txt", "david", cfg, "es") == "konrad_klar"
+    # Canal solo en ingles con --idioma es: cae a su voz (no inventa una española).
+    assert watch_generate._voice_for_file("tragico-clasico-caso.txt", "david", cfg, "es") == "rowsper_channel"
+    # Sin prefijo de canal: default.
+    assert watch_generate._voice_for_file("otro.txt", "david", cfg, "en") == "rowsper_channel"
+    # Regresion viridiana: sin prefijo + --idioma es NO debe caer al default en ingles;
+    # usa la voz es del proyecto (tragico-mexico). Idem de.
+    assert watch_generate._voice_for_file("viridiana-caso.txt", "rowsper_channel", cfg, "es") == "david"
+    assert watch_generate._voice_for_file("viridiana-caso.txt", "rowsper_channel", cfg, "de") == "konrad_klar"
+    # Sin --idioma y sin prefijo: default en ingles.
+    assert watch_generate._voice_for_file("viridiana-caso.txt", "rowsper_channel", cfg) == "rowsper_channel"
+    # Canal multi-idioma sin el idioma pedido: voz de ese idioma del proyecto.
+    cfg_multi = {
+        "default": {"en": "rowsper_channel"},
+        "canales": {"x": {"en": "jax", "pt": "leo_antonio"}, "tragico-mexico": {"es": "david"}},
+    }
+    assert watch_generate._voice_for_file("x-caso.txt", "david", cfg_multi, "es") == "david"
+    assert watch_generate._voice_for_file("x-caso.txt", "david", cfg_multi, "pt") == "leo_antonio"
+
+
+def test_konrad_klar_es_preset_aleman_resoluble():
+    preset = watch_generate.VOICE_PRESETS.get("konrad_klar")
+    assert preset is not None
+    assert preset["wav"] == r"voices\de\konrad_klar.wav"
+    assert preset["prompt"]
+    wav, prompt = watch_generate._resolve_voice("konrad_klar")
+    assert (wav, prompt) == (preset["wav"], preset["prompt"])
+
+
+def test_manager_de_solo_en_canal_no_convierte_a_3lang(tmp_path):
+    """tragico-aleman (de) es watch; el resumen y cmd_watch deben exponer el idioma."""
+    import json
+
+    import voxcpm_manager
+
+    sensible = tmp_path / "Sensible"
+    sensible.mkdir()
+    # Solo en+de: el "de" no debe convertir un watch en 3lang.
+    (sensible / "voices.json").write_text(
+        json.dumps({"default": {"en": "rowsper_channel"}, "canales": {"tragico-aleman": {"de": "konrad_klar"}}}),
+        encoding="utf-8",
+    )
+    proyecto = voxcpm_manager.Proyecto(alias="tragico", nombre="Tragico", vault=tmp_path, modo="auto")
+    assert voxcpm_manager.detectar_modo(proyecto) == "watch"
+
+    # Con el canal es (tragico-mexico) ya escrito, resumen y cmd_watch lo exponen.
+    (sensible / "voices.json").write_text(json.dumps(_cfg_tragico()), encoding="utf-8")
+    assert "de=konrad_klar" in voxcpm_manager.resumen_voces(proyecto)
+    assert "es=david" in voxcpm_manager.resumen_voces(proyecto)
+
+    cmd = voxcpm_manager.cmd_watch(proyecto, [], idioma="de")
+    assert "--idioma" in cmd and cmd[cmd.index("--idioma") + 1] == "de"
+    proyecto.idioma = "es"
+    cmd = voxcpm_manager.cmd_watch(proyecto, [])
+    assert cmd[cmd.index("--idioma") + 1] == "es"
+
+
+def test_hay_casos_3lang_podado_y_cacheado(tmp_path):
+    """El barrido de deteccion no baja de profundidad 4 y cachea por sesion."""
+    import voxcpm_manager
+
+    def caso(rel, completo=True):
+        carpeta = tmp_path / "02_produccion" / rel
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / "2_guion.md").write_text("es", encoding="utf-8")
+        if completo:
+            (carpeta / "2_guion_en.md").write_text("en", encoding="utf-8")
+            (carpeta / "2_guion_pt.md").write_text("pt", encoding="utf-8")
+        return carpeta
+
+    voxcpm_manager._HAY_3LANG_CACHE.clear()
+    proyecto = voxcpm_manager.Proyecto(alias="t", nombre="T", vault=tmp_path, modo="auto")
+    assert voxcpm_manager._hay_casos_3lang(proyecto) is False  # sin casos todavia
+
+    caso("canal/cat/sub/caso1")  # profundidad 4: detecta
+    assert voxcpm_manager._hay_casos_3lang(proyecto) is False  # cachea: no re-barre
+    voxcpm_manager._HAY_3LANG_CACHE.clear()
+    assert voxcpm_manager._hay_casos_3lang(proyecto) is True
+
+    # Una carpeta caso mas profunda que 4 NO cuenta (por debajo solo hay assets).
+    voxcpm_manager._HAY_3LANG_CACHE.clear()
+    tmp_path2 = tmp_path / "otro"
+    (tmp_path2 / "02_produccion").mkdir(parents=True)
+    carpeta = tmp_path2 / "02_produccion" / "a/b/c/d/e/caso-profundo"
+    carpeta.mkdir(parents=True)
+    for nombre in ("2_guion.md", "2_guion_en.md", "2_guion_pt.md"):
+        (carpeta / nombre).write_text("x", encoding="utf-8")
+    proyecto2 = voxcpm_manager.Proyecto(alias="t2", nombre="T2", vault=tmp_path2, modo="auto")
+    assert voxcpm_manager._hay_casos_3lang(proyecto2) is False
+
+
 def test_omitido_txt_con_marcador_done(tmp_path):
     assert watch_generate.omitido(str(tmp_path / "cine script.txt")) is False
     (tmp_path / "cine script.done.md").write_text("", encoding="utf-8")
