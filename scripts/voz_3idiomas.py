@@ -79,6 +79,10 @@ TARGET_TP = -1.5
 # ─── Texto y escenas ──────────────────────────────────────────────────────────
 
 
+# [CLIP n | ... | derechos: estado](parafrasis): solo se narra la parafrasis.
+MARCA_CLIP = re.compile(r"\[CLIP \d+ \| [^|\[\]]+ \| dice:[^|\[\]]*(?: \| [^|\[\]]+){4}\]\(([^()]*)\)")
+
+
 def leer_escenas(path):
     """Parrafos narrables del guion, en orden. Una escena = un parrafo."""
     raw = Path(path).read_text(encoding="utf-8-sig")
@@ -86,7 +90,7 @@ def leer_escenas(path):
 
     if Path(path).suffix.lower() in (".md", ".markdown"):
         limpias = []
-        for linea in lineas:
+        for numero, linea in enumerate(lineas, 1):
             texto = linea.rstrip()
             bajo = texto.strip().lower()
             if bajo.startswith("#") and (
@@ -97,6 +101,17 @@ def leer_escenas(path):
                 limpias.append("")
                 continue
             if bajo.startswith("#") or bajo.startswith(">") or bajo == "---":
+                continue
+            if "[clip" in bajo:
+                marca = MARCA_CLIP.fullmatch(texto.strip())
+                if not marca:
+                    raise SystemExit(
+                        "%s, linea %d: marca de clip invalida. Formato, sola en su linea: "
+                        "[CLIP n | quien y que | dice: \"cita\" | enlace | inicio-fin | archivo | derechos: estado](parafrasis)"
+                        % (path, numero)
+                    )
+                # Escena propia, para poder cambiarla por el clip en el montaje.
+                limpias += ["", marca.group(1).strip(), ""]
                 continue
             limpias.append(texto)
         lineas = limpias
